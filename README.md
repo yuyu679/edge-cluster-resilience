@@ -13,7 +13,7 @@
 ### 首次配置
 
 ```powershell
-git clone https://github.com/yuy34314/edge-cluster-resilience.git
+git clone https://github.com/yuyu679/edge-cluster-resilience.git
 cd edge-cluster-resilience
 npm ci
 Copy-Item .env.example .env
