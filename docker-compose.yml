@@ -1,0 +1,123 @@
+name: campus-edge-resilience
+
+x-app-build: &app-build
+  context: .
+  dockerfile: Dockerfile
+  additional_contexts:
+    node_runtime: ${NODE_RUNTIME_CONTEXT}
+
+services:
+  mosquitto:
+    build: *app-build
+    container_name: iot-mqtt-broker
+    restart: unless-stopped
+    command: ["node", "src/broker/server.js"]
+    environment:
+      MQTT_PORT: 1883
+      MQTT_WS_PORT: 9000
+    ports:
+      - "1883:1883"
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "const net=require('net');const s=net.connect(1883,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 8
+
+  manager:
+    build: *app-build
+    container_name: iot-resilience-manager
+    restart: unless-stopped
+    command: ["node", "src/manager/server.js"]
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      PORT: 8080
+      DB_PATH: /app/data/resilience.db
+      DOCKER_SOCKET: /var/run/docker.sock
+      NODE_CONTAINERS: edge-a:iot-edge-a,edge-b:iot-edge-b,edge-c:iot-edge-c
+      HEARTBEAT_TIMEOUT_MS: 8000
+      RECOVERY_COOLDOWN_MS: 15000
+    ports:
+      - "8080:8080"
+    volumes:
+      - manager-data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+  edge-a:
+    build: *app-build
+    container_name: iot-edge-a
+    restart: "no"
+    command: ["node", "src/agent/server.js"]
+    environment:
+      NODE_ID: edge-a
+      NODE_NAME: 接入节点 A
+      NODE_ROLE: ingress
+      MQTT_URL: mqtt://mosquitto:1883
+      BASE_CPU: 32
+      BASE_MEMORY: 43
+      BASE_LATENCY: 24
+      HTTP_PORT: 9001
+    expose:
+      - "9001"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+  edge-b:
+    build: *app-build
+    container_name: iot-edge-b
+    restart: "no"
+    command: ["node", "src/agent/server.js"]
+    environment:
+      NODE_ID: edge-b
+      NODE_NAME: 计算节点 B
+      NODE_ROLE: compute
+      MQTT_URL: mqtt://mosquitto:1883
+      BASE_CPU: 38
+      BASE_MEMORY: 49
+      BASE_LATENCY: 31
+      HTTP_PORT: 9001
+    expose:
+      - "9001"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+  edge-c:
+    build: *app-build
+    container_name: iot-edge-c
+    restart: "no"
+    command: ["node", "src/agent/server.js"]
+    environment:
+      NODE_ID: edge-c
+      NODE_NAME: 备用节点 C
+      NODE_ROLE: standby
+      MQTT_URL: mqtt://mosquitto:1883
+      BASE_CPU: 18
+      BASE_MEMORY: 34
+      BASE_LATENCY: 28
+      HTTP_PORT: 9001
+    expose:
+      - "9001"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+  device-simulator:
+    build: *app-build
+    container_name: iot-device-simulator
+    restart: unless-stopped
+    command: ["node", "src/simulator/index.js"]
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      DEVICE_COUNT: 36
+      INTERVAL_MS: 1500
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+volumes:
+  manager-data:

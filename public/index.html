@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EdgeResilience 高校机房集群自愈平台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><i data-lucide="server-cog"></i></div>
+        <div>
+          <strong>EdgeResilience</strong>
+          <span>高校机房可靠性实验平台</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="主导航">
+        <button class="nav-item active" data-view="overview"><i data-lucide="layout-dashboard"></i><span>集群总览</span></button>
+        <button class="nav-item" data-view="devices"><i data-lucide="radio-tower"></i><span>设备态势</span></button>
+        <button class="nav-item" data-view="experiments"><i data-lucide="flask-conical"></i><span>故障实验台</span></button>
+        <button class="nav-item" data-view="incidents"><i data-lucide="siren"></i><span>告警与自愈</span></button>
+        <button class="nav-item" data-view="analytics"><i data-lucide="chart-no-axes-combined"></i><span>实验分析</span></button>
+      </nav>
+
+      <div class="sidebar-status">
+        <div class="status-row"><span>MQTT Broker</span><strong id="mqtt-status" class="status-dot-label"><span class="status-dot"></span>连接中</strong></div>
+        <div class="status-row"><span>容器节点</span><strong id="online-count">0 / 3</strong></div>
+        <div class="status-row"><span>消息吞吐</span><strong id="throughput-side">0 / min</strong></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">单机容器环境 · 真实故障执行 · 自动恢复验证</p>
+          <h1 id="view-title">集群总览</h1>
+        </div>
+        <div class="topbar-actions">
+          <span id="clock" class="clock"></span>
+          <a class="icon-button" href="/api-docs" target="_blank" title="API 文档"><i data-lucide="book-open"></i></a>
+          <button id="refresh-button" class="icon-button" title="刷新数据"><i data-lucide="refresh-cw"></i></button>
+        </div>
+      </header>
+
+      <section class="view active" id="view-overview">
+        <div class="metric-strip">
+          <div class="metric-item"><span>在线节点</span><strong id="metric-online">0</strong><small>共3个容器节点</small></div>
+          <div class="metric-item"><span>健康节点</span><strong id="metric-healthy">0</strong><small>关键指标正常</small></div>
+          <div class="metric-item"><span>分钟吞吐</span><strong id="metric-throughput">0</strong><small>已处理设备消息</small></div>
+          <div class="metric-item"><span>自愈成功率</span><strong id="metric-success">--</strong><small>历史故障实验</small></div>
+          <div class="metric-item"><span>平均恢复时间</span><strong id="metric-recovery">--</strong><small>检测后至验证通过</small></div>
+        </div>
+
+        <div class="section-heading">
+          <div><h2>边缘服务集群</h2><p>控制面通过MQTT动态分流设备消息，主节点轮询处理，故障时由备用节点接管。</p></div>
+          <div class="legend"><span><i class="dot healthy"></i>健康</span><span><i class="dot warning"></i>异常</span><span><i class="dot offline"></i>离线</span></div>
+        </div>
+        <div id="cluster-grid" class="cluster-grid"></div>
+
+        <section class="panel topology-panel">
+          <div class="panel-header"><div><h3>实时消息拓扑</h3><p>设备遥测、控制面调度与主备节点接管路径</p></div><span id="topology-mode" class="topology-mode">正常调度</span></div>
+          <div id="topology-map" class="topology-map"></div>
+        </section>
+
+        <div class="overview-grid">
+          <section class="panel chart-panel">
+            <div class="panel-header"><div><h3>节点性能趋势</h3><p id="chart-node-label">选择节点查看最近120个采样点</p></div><select id="chart-node"><option value="edge-a">接入节点 A</option><option value="edge-b">计算节点 B</option><option value="edge-c">备用节点 C</option></select></div>
+            <div class="chart-wrap"><canvas id="metrics-chart"></canvas></div>
+          </section>
+          <section class="panel timeline-panel">
+            <div class="panel-header"><div><h3>实时事件</h3><p>系统状态、故障检测与恢复动作</p></div><button class="text-button" data-view-jump="incidents">查看全部</button></div>
+            <div id="overview-events" class="timeline compact"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="view-devices">
+        <div class="metric-strip device-metrics">
+          <div class="metric-item"><span>虚拟设备</span><strong id="device-total">36</strong><small>四类感知与网关节点</small></div>
+          <div class="metric-item"><span>在线设备</span><strong id="device-online">0</strong><small>最近6秒持续上报</small></div>
+          <div class="metric-item"><span>停用设备</span><strong id="device-disabled">0</strong><small>通过MQTT远程控制</small></div>
+          <div class="metric-item"><span>设备告警</span><strong id="device-alert-count">0</strong><small>传感器异常检测记录</small></div>
+        </div>
+
+        <div class="device-layout">
+          <section class="panel fleet-panel">
+            <div class="panel-header device-filter-bar">
+              <div><h3>设备数字孪生</h3><p>36台虚拟设备分布在6个实验室区域</p></div>
+              <div class="device-filters">
+                <select id="device-type-filter"><option value="all">全部类型</option><option value="temperature">温湿度</option><option value="power">电力</option><option value="vibration">振动</option><option value="gateway">网关</option></select>
+                <select id="device-zone-filter"><option value="all">全部区域</option><option value="lab-1">实验室 1</option><option value="lab-2">实验室 2</option><option value="lab-3">实验室 3</option><option value="lab-4">实验室 4</option><option value="lab-5">实验室 5</option><option value="lab-6">实验室 6</option></select>
+              </div>
+            </div>
+            <div class="device-table-wrap"><table class="device-table"><thead><tr><th>设备</th><th>区域</th><th>策略</th><th>关键读数</th><th>处理节点</th><th>状态</th></tr></thead><tbody id="device-table"></tbody></table></div>
+          </section>
+
+          <aside class="device-detail-column">
+            <section class="panel device-detail-panel">
+              <div class="panel-header"><div><h3 id="device-detail-name">选择设备</h3><p id="device-detail-meta">查看实时遥测和远程控制</p></div><span id="device-detail-state" class="health-label">--</span></div>
+              <div id="device-reading-grid" class="device-reading-grid"></div>
+              <div class="device-chart-wrap"><canvas id="device-chart"></canvas></div>
+              <div class="device-controls">
+                <div><span>采样策略</span><div class="segmented-control"><button data-profile="eco">节能</button><button data-profile="normal">标准</button><button data-profile="turbo">高频</button></div></div>
+                <button id="device-toggle" class="secondary-button"><i data-lucide="power"></i><span>停用设备</span></button>
+              </div>
+              <div class="anomaly-controls"><span>传感器异常测试</span><div><button data-anomaly="temperature_spike">温度突升</button><button data-anomaly="power_surge">功率浪涌</button><button data-anomaly="vibration_spike">振动异常</button></div></div>
+            </section>
+            <section class="panel device-alert-panel">
+              <div class="panel-header"><div><h3>设备告警</h3><p>异常注入、检测值与处理节点</p></div></div>
+              <div id="device-alerts" class="device-alerts"></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-experiments">
+        <section class="scenario-section">
+          <div class="section-heading compact-heading"><div><h2>跨层场景演练</h2><p>同时改变设备流量、感知数据与服务器状态，验证端到端业务连续性。</p></div><span id="scenario-state" class="topology-mode">等待启动</span></div>
+          <div id="scenario-grid" class="scenario-grid"></div>
+        </section>
+        <div class="experiment-layout">
+          <section class="experiment-controls">
+            <div class="section-heading compact-heading">
+              <div><h2>可重复故障注入</h2><p>选择一个节点和故障类型，系统将自动检测、恢复并记录实验指标。</p></div>
+            </div>
+            <form id="fault-form" class="fault-form">
+              <label>目标节点<select id="fault-node" required><option value="edge-a">接入节点 A</option><option value="edge-b">计算节点 B</option><option value="edge-c">备用节点 C</option></select></label>
+              <label>故障类型<select id="fault-type" required></select></label>
+              <label>故障强度 <output id="intensity-value">80%</output><input id="fault-intensity" type="range" min="40" max="100" value="80"></label>
+              <label>最长持续时间<select id="fault-duration"><option value="30000">30秒</option><option value="45000" selected>45秒</option><option value="60000">60秒</option><option value="90000">90秒</option></select></label>
+              <div id="fault-description" class="fault-description"></div>
+              <button type="submit" class="primary-button"><i data-lucide="zap"></i><span>启动故障实验</span></button>
+            </form>
+
+            <div class="batch-section">
+              <div><h3>标准覆盖实验</h3><p>依次运行资源、进程、网络、存储和依赖故障，用于生成完整对照数据。</p></div>
+              <button id="batch-button" class="secondary-button"><i data-lucide="list-start"></i><span>运行13项完整实验</span></button>
+            </div>
+          </section>
+
+          <section class="fault-library">
+            <div class="section-heading compact-heading"><div><h2>故障库</h2><p>覆盖八类日常典型故障，所有实验均可追踪和复现。</p></div></div>
+            <div id="fault-library" class="fault-library-grid"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="view-incidents">
+        <div class="incidents-layout">
+          <section class="panel active-incident-panel">
+            <div class="panel-header"><div><h3>当前恢复状态</h3><p>恢复状态机：检测、诊断、恢复、验证、完成</p></div></div>
+            <div id="active-incidents" class="active-incidents"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-header"><div><h3>故障处置时间线</h3><p>包含注入、检测、恢复动作与验证结果</p></div></div>
+            <div id="full-events" class="timeline"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="view-analytics">
+        <div class="analytics-toolbar">
+          <div><h2>可靠性实验评估</h2><p>评分、覆盖率和耗时均由已落库的故障实验自动计算。</p></div>
+          <div class="toolbar-actions">
+            <button id="export-csv" class="secondary-button"><i data-lucide="table-properties"></i><span>导出 CSV</span></button>
+            <button id="export-report" class="primary-button"><i data-lucide="download"></i><span>导出实验报告</span></button>
+          </div>
+        </div>
+        <div class="metric-strip analytics-metrics">
+          <div class="metric-item"><span>实验总数</span><strong id="analysis-total">0</strong><small>已检测故障</small></div>
+          <div class="metric-item"><span>成功恢复</span><strong id="analysis-recovered">0</strong><small>验证通过</small></div>
+          <div class="metric-item"><span>平均检测</span><strong id="analysis-detection">--</strong><small>注入到识别</small></div>
+          <div class="metric-item"><span>平均恢复</span><strong id="analysis-recovery">--</strong><small>执行到验证</small></div>
+        </div>
+        <div class="evaluation-grid">
+          <section class="panel score-panel">
+            <div class="panel-header"><div><h3>集群韧性评分</h3><p>成功率、覆盖度、P95恢复速度和消息连续性</p></div></div>
+            <div class="score-content">
+              <div id="score-ring" class="score-ring"><strong id="resilience-score">--</strong><span id="resilience-grade">等待实验</span></div>
+              <div id="score-components" class="score-components"></div>
+            </div>
+          </section>
+          <section class="panel coverage-panel">
+            <div class="panel-header"><div><h3>故障覆盖矩阵</h3><p id="coverage-summary">等待实验数据</p></div><span class="coverage-legend"><i></i>已验证</span></div>
+            <div id="coverage-matrix" class="coverage-matrix"></div>
+          </section>
+        </div>
+        <div class="analytics-grid">
+          <section class="panel"><div class="panel-header"><div><h3>MTTD / MTTR 对比</h3><p>各类故障平均检测与恢复耗时，单位为秒</p></div></div><div class="chart-wrap"><canvas id="fault-chart"></canvas></div></section>
+          <section class="panel"><div class="panel-header"><div><h3>近期实验记录</h3><p>检测器、恢复动作和耗时</p></div></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>节点</th><th>故障</th><th>检测</th><th>动作</th><th>恢复时间</th><th>结果</th></tr></thead><tbody id="incident-table"></tbody></table></div></section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/vendor/chart/chart.umd.js"></script>
+  <script src="/vendor/lucide/lucide.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

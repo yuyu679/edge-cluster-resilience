@@ -1,0 +1,17 @@
+.npm-cache
+data
+*.log
+.git
+.env
+.env.*
+!.env.example
+docs
+scripts
+.vscode
+.idea
+coverage
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
